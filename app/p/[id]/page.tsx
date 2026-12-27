@@ -1,10 +1,12 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
 import Link from 'next/link'
+
+export const dynamic = 'force-dynamic'
 
 type Postcard = {
   id: string
@@ -16,28 +18,30 @@ type Postcard = {
   font_style: string
 }
 
-export default function ViewPostcardPage() {
-  const params = useParams()
+function PostcardViewer() {
+  const params = useParams<{ id: string }>()
+  const id = params?.id
   const [postcard, setPostcard] = useState<Postcard | null>(null)
   const [opened, setOpened] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function fetchPostcard() {
+      if (!id) return
       const { data } = await supabase
         .from('postcards')
         .select('*')
-        .eq('id', params.id)
+        .eq('id', id)
         .single()
 
       if (data) {
         setPostcard(data)
-        await supabase.from('postcards').update({ is_opened: true }).eq('id', params.id)
+        await supabase.from('postcards').update({ is_opened: true }).eq('id', id)
       }
       setLoading(false)
     }
-    if (params.id) fetchPostcard()
-  }, [params.id])
+    fetchPostcard()
+  }, [id])
 
   if (loading) {
     return (
@@ -148,5 +152,19 @@ export default function ViewPostcardPage() {
         )}
       </AnimatePresence>
     </main>
+  )
+}
+
+export default function ViewPostcardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-stone-900 text-stone-200">
+          Cargando tu sobre...
+        </div>
+      }
+    >
+      <PostcardViewer />
+    </Suspense>
   )
 }
