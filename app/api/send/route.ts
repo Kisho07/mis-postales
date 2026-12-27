@@ -2,6 +2,12 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
 
+function normalizeSiteUrl(raw?: string | null, fallbackOrigin?: string | null) {
+  const candidate = (raw || fallbackOrigin || 'http://localhost:3000').trim()
+  const markdownMatch = candidate.match(/https?:\/\/[^\s\])]+/)
+  return (markdownMatch ? markdownMatch[0] : candidate).replace(/\/+$/, '')
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json()
@@ -43,7 +49,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 400 })
     }
 
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'
+    const origin = request.headers.get('origin')
+    const siteUrl = normalizeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL, origin)
     const postcardUrl = `${siteUrl}/p/${data.id}`
 
     // 2. Si pusieron email y tienes RESEND_API_KEY configurada, enviar correo
