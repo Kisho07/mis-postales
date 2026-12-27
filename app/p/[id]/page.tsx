@@ -6,8 +6,6 @@ import { supabase } from '@/lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
 import Link from 'next/link'
 
-export const dynamic = 'force-dynamic'
-
 type Postcard = {
   id: string
   custom_image_url: string | null
