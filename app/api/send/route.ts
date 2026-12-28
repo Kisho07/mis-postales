@@ -8,6 +8,23 @@ function normalizeSiteUrl(raw?: string | null, fallbackOrigin?: string | null) {
   return (markdownMatch ? markdownMatch[0] : candidate).replace(/\/+$/, '')
 }
 
+function resolveRequestOrigin(request: Request): string | null {
+  const forwardedHost =
+    request.headers.get('x-forwarded-host') || request.headers.get('host')
+  if (forwardedHost) {
+    const firstHost = forwardedHost.split(',')[0].trim()
+    const forwardedProto = request.headers.get('x-forwarded-proto')
+    const proto = forwardedProto
+      ? forwardedProto.split(',')[0].trim()
+      : firstHost.includes('localhost') || firstHost.startsWith('127.0.0.1')
+        ? 'http'
+        : 'https'
+    return `${proto}://${firstHost}`
+  }
+
+  return request.headers.get('origin')
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json()
@@ -49,8 +66,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 400 })
     }
 
-    const origin = request.headers.get('origin')
-    const siteUrl = normalizeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL, origin)
+    const requestOrigin = resolveRequestOrigin(request)
+    const envUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim()
+    const isLocalEnv =
+      !envUrl ||
+      envUrl.includes('localhost') ||
+      envUrl.includes('127.0.0.1') ||
+      envUrl.includes('3030')
+
+    const siteUrl = normalizeSiteUrl(
+      !isLocalEnv ? envUrl : requestOrigin,
+      requestOrigin
+    )
     const postcardUrl = `${siteUrl}/p/${data.id}`
 
     // 2. Si pusieron email y tienes RESEND_API_KEY configurada, enviar correo
@@ -81,6 +108,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ id: data.id, url: postcardUrl, emailSent })
   } catch (err) {
-    return NextResponse.json({ error: 'Error interno al crear la postal' }, { status: 500 })
+    return NextResponse.json(
+      { error: 'Error interno al crear la postal' },
+      { status: 500 }
+    )
   }
 }
