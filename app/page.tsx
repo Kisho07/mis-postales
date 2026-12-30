@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Send, Sparkles, Copy, Check, ExternalLink, Mail } from 'lucide-react'
+import { Send, Sparkles, Copy, Check, ExternalLink, Mail, Wand2 } from 'lucide-react'
 
 type Template = {
   id: string
@@ -42,6 +42,7 @@ export default function HomePage() {
   const [aiIdea, setAiIdea] = useState('')
   const [aiTone, setAiTone] = useState('tierna')
   const [generatingAi, setGeneratingAi] = useState(false)
+  const [designingAi, setDesigningAi] = useState(false)
 
   useEffect(() => {
     async function loadTemplates() {
@@ -82,6 +83,44 @@ export default function HomePage() {
     }
   }
 
+  async function handleGenerateDesign() {
+    if (!aiIdea.trim()) return
+    setDesigningAi(true)
+
+    try {
+      const res = await fetch('/api/generate-design', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idea: aiIdea,
+          tone: aiTone,
+          senderName,
+          recipientName,
+          templates,
+        }),
+      })
+      const data = await res.json()
+
+      if (!res.ok) {
+        alert(data.error || 'No se pudo generar el diseño')
+        return
+      }
+
+      if (data.theme_color) setThemeColor(data.theme_color)
+      if (data.font_style) setFontStyle(data.font_style)
+      if (data.message) setMessage(data.message)
+
+      if (data.template_id) {
+        const found = templates.find((t) => t.id === data.template_id)
+        if (found) setSelectedTemplate(found)
+      }
+    } catch {
+      alert('Error de conexión al generar el diseño')
+    } finally {
+      setDesigningAi(false)
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!senderName || !recipientName || !message) return
@@ -118,6 +157,8 @@ export default function HomePage() {
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
+
+  const aiBusy = generatingAi || designingAi
 
   return (
     <main className="min-h-screen bg-stone-100 text-stone-800 py-10 px-4">
@@ -270,21 +311,32 @@ export default function HomePage() {
                       <option value="agradecimiento">Agradecimiento</option>
                     </select>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       value={aiIdea}
                       onChange={(e) => setAiIdea(e.target.value)}
                       placeholder="Ej. cumpleaños de mi mamá, gracias por todo"
                       className="flex-1 border border-stone-300 rounded-xl px-3 py-2 text-xs bg-white outline-none focus:ring-2 focus:ring-rose-500"
                     />
-                    <button
-                      type="button"
-                      onClick={handleGenerateDedication}
-                      disabled={generatingAi || !aiIdea.trim()}
-                      className="bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 rounded-xl shrink-0"
-                    >
-                      {generatingAi ? 'Pensando...' : 'Generar'}
-                    </button>
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleGenerateDedication}
+                        disabled={aiBusy || !aiIdea.trim()}
+                        className="bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 rounded-xl"
+                      >
+                        {generatingAi ? 'Pensando...' : 'Generar texto'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleGenerateDesign}
+                        disabled={aiBusy || !aiIdea.trim()}
+                        className="bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5"
+                      >
+                        <Wand2 className="w-3.5 h-3.5" />
+                        {designingAi ? 'Diseñando...' : 'Diseñar postal'}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
