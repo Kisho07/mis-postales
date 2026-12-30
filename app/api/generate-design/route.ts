@@ -7,7 +7,7 @@ export async function POST(request: Request) {
   try {
     const { idea, tone, senderName, recipientName, templates = [] } = await request.json()
 
-    if (!idea || typeof idea !== 'string') {
+    if (!idea || typeof idea !== 'string' || !idea.trim()) {
       return NextResponse.json({ error: 'Escribe una idea primero' }, { status: 400 })
     }
 
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
 
     const prompt = [
       'Eres director de arte de postales digitales.',
-      'Devuelve ÚNICAMENTE un JSON válido (sin Markdown ni bloques ```) con esta estructura:',
+      'Devuelve ÚNICAMENTE un JSON válido con esta estructura:',
       '{"template_id":"string|null","theme_color":"#fef3c7","font_style":"font-serif","message":"string"}',
       `Colores permitidos: ${ALLOWED_COLORS.join(', ')}`,
       `Fuentes permitidas: ${ALLOWED_FONTS.join(', ')}`,
@@ -35,11 +35,11 @@ export async function POST(request: Request) {
       `Destinatario: ${recipientName || 'esa persona'}`,
       `Tono: ${tone || 'tierna'}`,
       `Idea: ${idea.trim()}`,
-      'Regla: message máximo 300 caracteres, sin comillas envolventes.',
+      'Regla: message máximo 300 caracteres, sin comillas envolventes ni saltos de línea literales.',
     ].join('\n')
 
     const res = await fetch(
-      '[https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent](https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent)',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
       {
         method: 'POST',
         headers: {
@@ -48,28 +48,51 @@ export async function POST(request: Request) {
         },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+          },
         }),
       }
     )
 
+    const rawBody = await res.text()
     if (!res.ok) {
-      const errText = await res.text()
-      return NextResponse.json({ error: `Gemini ${res.status}: ${errText}` }, { status: 502 })
+      console.error('Gemini design HTTP error:', res.status, rawBody)
+      return NextResponse.json(
+        { error: `Gemini ${res.status}: ${rawBody.slice(0, 200)}` },
+        { status: 502 }
+      )
     }
 
-    const data = await res.json()
+    const data = JSON.parse(rawBody)
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || ''
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/)
-    const parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : {}
 
-    const safeColor = ALLOWED_COLORS.includes(parsed.theme_color)
-      ? parsed.theme_color
-      : '#fef3c7'
-    const safeFont = ALLOWED_FONTS.includes(parsed.font_style)
-      ? parsed.font_style
-      : 'font-serif'
+    let parsed: {
+      template_id?: string | null
+      theme_color?: string
+      font_style?: string
+      message?: string
+    } = {}
+
+    try {
+      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()
+      const jsonMatch = cleaned.match(/\{[\s\S]*\}/)
+      parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned)
+    } catch (parseErr) {
+      console.error('Error parseando JSON de Gemini:', rawText, parseErr)
+      parsed = { message: rawText.slice(0, 300) }
+    }
+
+    const safeColor =
+      parsed.theme_color && ALLOWED_COLORS.includes(parsed.theme_color)
+        ? parsed.theme_color
+        : '#fef3c7'
+    const safeFont =
+      parsed.font_style && ALLOWED_FONTS.includes(parsed.font_style)
+        ? parsed.font_style
+        : 'font-serif'
     const safeTemplateId = templateList.some((t) => t.id === parsed.template_id)
-      ? parsed.template_id
+      ? parsed.template_id ?? null
       : null
     const safeMessage =
       typeof parsed.message === 'string' ? parsed.message.trim().slice(0, 350) : ''
@@ -80,7 +103,9 @@ export async function POST(request: Request) {
       font_style: safeFont,
       message: safeMessage,
     })
-  } catch {
-    return NextResponse.json({ error: 'Error al generar diseño' }, { status: 500 })
+  } catch (err) {
+    console.error('Error en /api/generate-design:', err)
+    const detail = err instanceof Error ? err.message : 'Error desconocido'
+    return NextResponse.json({ error: `Error al generar diseño: ${detail}` }, { status: 500 })
   }
 }
