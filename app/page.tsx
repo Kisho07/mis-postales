@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Send, Sparkles, Copy, Check, ExternalLink, Mail, Wand2 } from 'lucide-react'
+import { Send, Sparkles, Copy, Check, ExternalLink, Mail, Wand2, ImagePlus } from 'lucide-react'
 
 type Template = {
   id: string
@@ -28,6 +28,8 @@ const FONTS = [
 export default function HomePage() {
   const [templates, setTemplates] = useState<Template[]>([])
   const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null)
+  const [customImageUrl, setCustomImageUrl] = useState<string | null>(null)
+
   const [senderName, setSenderName] = useState('')
   const [recipientName, setRecipientName] = useState('')
   const [recipientEmail, setRecipientEmail] = useState('')
@@ -43,6 +45,7 @@ export default function HomePage() {
   const [aiTone, setAiTone] = useState('tierna')
   const [generatingAi, setGeneratingAi] = useState(false)
   const [designingAi, setDesigningAi] = useState(false)
+  const [generatingCover, setGeneratingCover] = useState(false)
 
   useEffect(() => {
     async function loadTemplates() {
@@ -112,7 +115,10 @@ export default function HomePage() {
 
       if (data.template_id) {
         const found = templates.find((t) => t.id === data.template_id)
-        if (found) setSelectedTemplate(found)
+        if (found) {
+          setSelectedTemplate(found)
+          setCustomImageUrl(null)
+        }
       }
     } catch {
       alert('Error de conexión al generar el diseño')
@@ -121,17 +127,49 @@ export default function HomePage() {
     }
   }
 
+  async function handleGenerateCover() {
+    if (!aiIdea.trim()) return
+    setGeneratingCover(true)
+
+    try {
+      const res = await fetch('/api/generate-cover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idea: aiIdea,
+          tone: aiTone,
+          senderName,
+          recipientName,
+        }),
+      })
+      const data = await res.json()
+
+      if (!res.ok || !data.imageUrl) {
+        alert(data.error || 'No se pudo generar el fondo IA')
+        return
+      }
+
+      setCustomImageUrl(data.imageUrl)
+    } catch {
+      alert('Error de conexión al generar el fondo IA')
+    } finally {
+      setGeneratingCover(false)
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!senderName || !recipientName || !message) return
     setLoading(true)
 
+    const activeCoverUrl = customImageUrl || selectedTemplate?.image_url || null
+
     const res = await fetch('/api/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        template_id: selectedTemplate?.id,
-        custom_image_url: selectedTemplate?.image_url,
+        template_id: customImageUrl ? null : selectedTemplate?.id,
+        custom_image_url: activeCoverUrl,
         sender_name: senderName,
         recipient_name: recipientName,
         recipient_email: recipientEmail,
@@ -158,7 +196,8 @@ export default function HomePage() {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const aiBusy = generatingAi || designingAi
+  const aiBusy = generatingAi || designingAi || generatingCover
+  const activeCoverUrl = customImageUrl || selectedTemplate?.image_url || null
 
   return (
     <main className="min-h-screen bg-stone-100 text-stone-800 py-10 px-4">
@@ -223,6 +262,7 @@ export default function HomePage() {
               onClick={() => {
                 setCreatedUrl(null)
                 setMessage('')
+                setCustomImageUrl(null)
               }}
               className="mt-6 text-sm text-stone-500 hover:text-stone-800 underline"
             >
@@ -237,29 +277,46 @@ export default function HomePage() {
               className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-stone-200 space-y-6"
             >
               <div>
-                <label className="block text-sm font-semibold mb-3">1. Elige una portada</label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {templates.map((tpl) => (
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <label className="block text-sm font-semibold">1. Elige una portada</label>
+                  {customImageUrl && (
                     <button
                       type="button"
-                      key={tpl.id}
-                      onClick={() => setSelectedTemplate(tpl)}
-                      className={`group relative rounded-xl overflow-hidden aspect-square border-2 transition ${
-                        selectedTemplate?.id === tpl.id
-                          ? 'border-rose-600 ring-2 ring-rose-200'
-                          : 'border-transparent'
-                      }`}
+                      onClick={() => setCustomImageUrl(null)}
+                      className="text-xs font-medium text-rose-600 hover:underline"
                     >
-                      <img
-                        src={tpl.image_url}
-                        alt={tpl.name}
-                        className="w-full h-full object-cover group-hover:scale-105 transition"
-                      />
-                      <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[11px] py-1 px-1.5 truncate">
-                        {tpl.name}
-                      </span>
+                      Quitar fondo IA
                     </button>
-                  ))}
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {templates.map((tpl) => {
+                    const isSelected = !customImageUrl && selectedTemplate?.id === tpl.id
+                    return (
+                      <button
+                        type="button"
+                        key={tpl.id}
+                        onClick={() => {
+                          setSelectedTemplate(tpl)
+                          setCustomImageUrl(null)
+                        }}
+                        className={`group relative rounded-xl overflow-hidden aspect-square border-2 transition ${
+                          isSelected
+                            ? 'border-rose-600 ring-2 ring-rose-200'
+                            : 'border-transparent'
+                        }`}
+                      >
+                        <img
+                          src={tpl.image_url}
+                          alt={tpl.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition"
+                        />
+                        <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[11px] py-1 px-1.5 truncate">
+                          {tpl.name}
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
 
@@ -311,14 +368,14 @@ export default function HomePage() {
                       <option value="agradecimiento">Agradecimiento</option>
                     </select>
                   </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="flex flex-col gap-2">
                     <input
                       value={aiIdea}
                       onChange={(e) => setAiIdea(e.target.value)}
                       placeholder="Ej. cumpleaños de mi mamá, gracias por todo"
-                      className="flex-1 border border-stone-300 rounded-xl px-3 py-2 text-xs bg-white outline-none focus:ring-2 focus:ring-rose-500"
+                      className="w-full border border-stone-300 rounded-xl px-3 py-2 text-xs bg-white outline-none focus:ring-2 focus:ring-rose-500"
                     />
-                    <div className="flex gap-2 shrink-0">
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={handleGenerateDedication}
@@ -335,6 +392,15 @@ export default function HomePage() {
                       >
                         <Wand2 className="w-3.5 h-3.5" />
                         {designingAi ? 'Diseñando...' : 'Diseñar postal'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleGenerateCover}
+                        disabled={aiBusy || !aiIdea.trim()}
+                        className="bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5" />
+                        {generatingCover ? 'Pintando...' : 'Crear fondo IA'}
                       </button>
                     </div>
                   </div>
@@ -421,16 +487,16 @@ export default function HomePage() {
             {/* Vista Previa en Vivo */}
             <div className="sticky top-8">
               <p className="text-xs font-semibold uppercase tracking-wider text-stone-400 mb-3 text-center">
-                Vista previa en vivo
+                Vista previa en vivo {customImageUrl ? '(Fondo IA)' : ''}
               </p>
               <div
                 style={{ backgroundColor: themeColor }}
                 className="rounded-2xl shadow-xl overflow-hidden border-8 border-white transition-colors duration-300"
               >
-                {selectedTemplate && (
+                {activeCoverUrl && (
                   <div className="h-56 sm:h-64 w-full overflow-hidden">
                     <img
-                      src={selectedTemplate.image_url}
+                      src={activeCoverUrl}
                       alt="Portada"
                       className="w-full h-full object-cover"
                     />
