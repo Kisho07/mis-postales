@@ -5,8 +5,10 @@ export async function POST(request: Request) {
     const body = await request.json()
     const idea = typeof body?.idea === 'string' ? body.idea.trim() : ''
     const tone = typeof body?.tone === 'string' ? body.tone : 'tierna'
-    const senderName = typeof body?.senderName === 'string' ? body.senderName : 'Alguien especial'
-    const recipientName = typeof body?.recipientName === 'string' ? body.recipientName : 'esa persona'
+    const senderName =
+      typeof body?.senderName === 'string' ? body.senderName : 'Alguien especial'
+    const recipientName =
+      typeof body?.recipientName === 'string' ? body.recipientName : 'esa persona'
 
     if (!idea) {
       return NextResponse.json({ error: 'Escribe una idea primero' }, { status: 400 })
@@ -14,7 +16,10 @@ export async function POST(request: Request) {
 
     const apiKey = process.env.GEMINI_API_KEY?.trim()
     if (!apiKey) {
-      return NextResponse.json({ error: 'Falta GEMINI_API_KEY en el servidor' }, { status: 500 })
+      return NextResponse.json(
+        { error: 'Falta GEMINI_API_KEY en el servidor' },
+        { status: 500 }
+      )
     }
 
     const prompt = [
@@ -27,7 +32,7 @@ export async function POST(request: Request) {
     ].join('\n')
 
     const res = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
       {
         method: 'POST',
         headers: {
@@ -54,18 +59,26 @@ export async function POST(request: Request) {
       data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim().slice(0, 350) || ''
 
     if (!text) {
-      return NextResponse.json({ error: 'Gemini no devolvió texto' }, { status: 502 })
+      return NextResponse.json(
+        { error: 'Gemini no devolvió texto' },
+        { status: 502 }
+      )
     }
 
     return NextResponse.json({ dedication: text })
   } catch (err) {
     console.error('Error en /api/generate-dedication:', err)
     const cause =
-  err && typeof err === 'object' && 'cause' in err
-    ? (err as { cause?: { code?: string; message?: string } }).cause
-    : undefined
-const detail = cause?.code || cause?.message || (err instanceof Error ? err.message : 'desconocido')
-return NextResponse.json({ error: `Error interno: ${detail}` }, { status: 500 })
+      err && typeof err === 'object' && 'cause' in err
+        ? (err as { cause?: { code?: string; message?: string } }).cause
+        : undefined
+    const detail =
+      cause?.code ||
+      cause?.message ||
+      (err instanceof Error ? err.message : 'Error desconocido')
+    return NextResponse.json(
+      { error: `Error interno: ${detail}` },
+      { status: 500 }
+    )
   }
 }
-
