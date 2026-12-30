@@ -134,9 +134,29 @@ export async function POST(request: Request) {
 
     if (!generated) {
       const candidates = [
-        'gemini-2.5-flash-image',
-        'gemini-2.0-flash-preview-image-generation',
-      ]
+      ...(customModel ? [customModel] : []),
+      'gemini-3.1-flash-lite-image',
+      'gemini-3.1-flash-image',
+      'gemini-2.5-flash-image',
+    ]
+
+    const errors: string[] = []
+
+    for (const model of candidates) {
+      const res = await tryGenerateContentImage(geminiKey, model, prompt)
+      if (res.ok && res.image) {
+        generated = res.image
+        break
+      }
+      errors.push(`${model} (${res.status})`)
+    }
+
+    if (!generated) {
+      return NextResponse.json(
+        { error: `Error al generar imagen: ${errors.join(' | ')}` },
+        { status: 502 }
+      )
+    }
       for (const model of candidates) {
         const res = await tryGenerateContentImage(geminiKey, model, prompt)
         if (res.ok && res.image) {
