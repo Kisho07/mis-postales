@@ -39,6 +39,10 @@ export default function HomePage() {
   const [createdUrl, setCreatedUrl] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
+  const [aiIdea, setAiIdea] = useState('')
+  const [aiTone, setAiTone] = useState('tierna')
+  const [generatingAi, setGeneratingAi] = useState(false)
+
   useEffect(() => {
     async function loadTemplates() {
       const { data } = await supabase.from('templates').select('*')
@@ -49,6 +53,34 @@ export default function HomePage() {
     }
     loadTemplates()
   }, [])
+
+  async function handleGenerateDedication() {
+    if (!aiIdea.trim()) return
+    setGeneratingAi(true)
+
+    try {
+      const res = await fetch('/api/generate-dedication', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idea: aiIdea,
+          tone: aiTone,
+          senderName,
+          recipientName,
+        }),
+      })
+      const data = await res.json()
+      if (data.dedication) {
+        setMessage(data.dedication)
+      } else {
+        alert(data.error || 'No se pudo generar la dedicatoria')
+      }
+    } catch {
+      alert('Error de conexión al generar la dedicatoria')
+    } finally {
+      setGeneratingAi(false)
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -221,6 +253,41 @@ export default function HomePage() {
                 <label className="block text-xs font-semibold uppercase text-stone-500 mb-1">
                   Tu dedicatoria *
                 </label>
+
+                <div className="bg-stone-50 border border-stone-200 rounded-2xl p-3.5 mb-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-stone-700">
+                      Asistente con IA (opcional)
+                    </span>
+                    <select
+                      value={aiTone}
+                      onChange={(e) => setAiTone(e.target.value)}
+                      className="text-xs border border-stone-300 rounded-lg px-2 py-1 bg-white"
+                    >
+                      <option value="tierna">Tierna</option>
+                      <option value="romántica">Romántica</option>
+                      <option value="divertida">Divertida</option>
+                      <option value="agradecimiento">Agradecimiento</option>
+                    </select>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      value={aiIdea}
+                      onChange={(e) => setAiIdea(e.target.value)}
+                      placeholder="Ej. cumpleaños de mi mamá, gracias por todo"
+                      className="flex-1 border border-stone-300 rounded-xl px-3 py-2 text-xs bg-white outline-none focus:ring-2 focus:ring-rose-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleGenerateDedication}
+                      disabled={generatingAi || !aiIdea.trim()}
+                      className="bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 rounded-xl shrink-0"
+                    >
+                      {generatingAi ? 'Pensando...' : 'Generar'}
+                    </button>
+                  </div>
+                </div>
+
                 <textarea
                   required
                   rows={4}
