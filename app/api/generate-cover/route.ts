@@ -1,6 +1,94 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
+type GeneratedImage = {
+  base64: string
+  mimeType: string
+}
+
+async function tryImagenPredict(
+  apiKey: string,
+  model: string,
+  prompt: string
+): Promise<GeneratedImage | null> {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:predict`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        instances: [{ prompt }],
+        parameters: {
+          sampleCount: 1,
+          aspectRatio: '4:3',
+        },
+      }),
+    }
+  )
+
+  if (!res.ok) return null
+
+  const json = await res.json()
+  const base64 =
+    json?.predictions?.[0]?.bytesBase64Encoded ||
+    json?.predictions?.[0]?.b64Json
+
+  if (!base64) return null
+  return { base64, mimeType: json?.predictions?.[0]?.mimeType || 'image/png' }
+}
+
+async function tryGenerateContentImage(
+  apiKey: string,
+  model: string,
+  prompt: string
+): Promise<{ ok: boolean; status: number; detail: string; image?: GeneratedImage }> {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseModalities: ['IMAGE'],
+        },
+      }),
+    }
+  )
+
+  const raw = await res.text()
+  if (!res.ok) {
+    return { ok: false, status: res.status, detail: raw.slice(0, 220) }
+  }
+
+  const data = JSON.parse(raw)
+  const parts = data?.candidates?.[0]?.content?.parts || []
+  const inline = parts.find(
+    (p: { inlineData?: { data?: string; mimeType?: string } }) =>
+      p?.inlineData?.data
+  )?.inlineData
+
+  if (!inline?.data) {
+    return { ok: false, status: 502, detail: 'No vino inlineData en la respuesta' }
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    detail: 'ok',
+    image: {
+      base64: inline.data,
+      mimeType: inline.mimeType || 'image/png',
+    },
+  }
+}
+
 export async function POST(request: Request) {
   try {
     const { idea, tone, senderName, recipientName } = await request.json()
@@ -23,9 +111,6 @@ export async function POST(request: Request) {
       )
     }
 
-    const imageModel =
-      process.env.GEMINI_IMAGE_MODEL?.trim() || 'imagen-3.0-generate-002'
-
     const prompt = [
       'Ilustración artística para la portada de una postal digital.',
       'Sin texto, sin letras, sin marcas de agua ni bordes de marco.',
@@ -34,53 +119,50 @@ export async function POST(request: Request) {
       `Idea: ${idea.trim()}.`,
     ].join(' ')
 
-    // Llamada REST a Imagen (si tu cuenta usa otro modelo de imágenes, cámbialo en GEMINI_IMAGE_MODEL)
-    const imgRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${imageModel}:predict`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': geminiKey,
-        },
-        body: JSON.stringify({
-          instances: [{ prompt }],
-          parameters: {
-            sampleCount: 1,
-            aspectRatio: '4:3',
-          },
-        }),
+    let generated: GeneratedImage | null = null
+    let lastError = 'No se encontró un modelo de imagen disponible'
+
+    const customModel = process.env.GEMINI_IMAGE_MODEL?.trim()
+    if (customModel) {
+      generated = await tryImagenPredict(geminiKey, customModel, prompt)
+      if (!generated) {
+        const res = await tryGenerateContentImage(geminiKey, customModel, prompt)
+        if (res.ok && res.image) generated = res.image
+        else lastError = `Modelo ${customModel} (${res.status}): ${res.detail}`
       }
-    )
+    }
 
-    if (!imgRes.ok) {
-      const errText = await imgRes.text()
+    if (!generated) {
+      const candidates = [
+        'gemini-2.5-flash-image',
+        'gemini-2.0-flash-preview-image-generation',
+      ]
+      for (const model of candidates) {
+        const res = await tryGenerateContentImage(geminiKey, model, prompt)
+        if (res.ok && res.image) {
+          generated = res.image
+          break
+        }
+        lastError = `${model} (${res.status}): ${res.detail}`
+      }
+    }
+
+    if (!generated) {
       return NextResponse.json(
-        { error: `Error al generar imagen (${imgRes.status}): ${errText.slice(0, 200)}` },
+        { error: `Error al generar imagen: ${lastError}` },
         { status: 502 }
       )
     }
 
-    const imgJson = await imgRes.json()
-    const base64Data =
-      imgJson?.predictions?.[0]?.bytesBase64Encoded ||
-      imgJson?.predictions?.[0]?.b64Json
-
-    if (!base64Data) {
-      return NextResponse.json(
-        { error: 'El modelo de imagen no devolvió bytes válidos' },
-        { status: 502 }
-      )
-    }
-
-    const buffer = Buffer.from(base64Data, 'base64')
-    const filePath = `covers/${crypto.randomUUID()}.png`
+    const ext = generated.mimeType.includes('jpeg') ? 'jpg' : 'png'
+    const buffer = Buffer.from(generated.base64, 'base64')
+    const filePath = `covers/${crypto.randomUUID()}.${ext}`
 
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey)
     const { error: uploadError } = await supabaseAdmin.storage
       .from('postcard-covers')
       .upload(filePath, buffer, {
-        contentType: 'image/png',
+        contentType: generated.mimeType,
         upsert: false,
       })
 
